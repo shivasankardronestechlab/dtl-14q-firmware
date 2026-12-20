@@ -19,8 +19,8 @@ FENCE_ACTION 1 @READONLY
 MOT_PWM_MIN 1000 @READONLY
 MOT_PWM_MAX 2000 @READONLY
 
-# Attitude limit (provisional)
-ANGLE_MAX 3000 @READONLY
+# Attitude limit in degrees (provisional; 4.7 renamed ANGLE_MAX centidegrees to ATC_ANGLE_MAX degrees)
+ATC_ANGLE_MAX 30 @READONLY
 
 # Battery (6S 30 Ah solid-state) and battery failsafe (provisional)
 BATT_MONITOR 4
@@ -42,8 +42,8 @@ FS_EKF_ACTION 1 @READONLY
 FS_CRASH_CHECK 1 @READONLY
 FS_VIBE_ENABLE 1 @READONLY
 
-# Security: all arming checks on, logging always on
-ARMING_CHECK 1 @READONLY
+# Security: no arming checks skipped (4.7 replaced ARMING_CHECK with ARMING_SKIPCHK), logging always on
+ARMING_SKIPCHK 0 @READONLY
 LOG_BACKEND_TYPE 1 @READONLY
 
 # Dual DroneCAN u-blox F9P, moving baseline (rear motor mounts)
