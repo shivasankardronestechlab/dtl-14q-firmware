@@ -1,0 +1,53 @@
+# Drones_TechLab_H7DV1 embedded defaults
+# Lines ending in @READONLY are compliance parameters (DGCA Clause 7.1 c).
+# They form the "data part" covered by the registered data checksum and
+# cannot be changed from any GCS. Values marked TBD in the firmware plan are
+# provisional and will be finalised from flight tests before certification.
+
+# Airframe
+FRAME_CLASS 1 @READONLY
+FRAME_TYPE 1 @READONLY
+
+# Altitude and range envelope (120 m AGL, 1.5 km VLOS)
+FENCE_ENABLE 1 @READONLY
+FENCE_TYPE 7 @READONLY
+FENCE_ALT_MAX 120 @READONLY
+FENCE_RADIUS 1500 @READONLY
+FENCE_ACTION 1 @READONLY
+
+# Motor output
+MOT_PWM_MIN 1000 @READONLY
+MOT_PWM_MAX 2000 @READONLY
+
+# Attitude limit (provisional)
+ANGLE_MAX 3000 @READONLY
+
+# Battery (6S 30 Ah solid-state) and battery failsafe (provisional)
+BATT_MONITOR 4
+BATT_CAPACITY 30000
+BATT_LOW_VOLT 22.2 @READONLY
+BATT_CRT_VOLT 21.6 @READONLY
+BATT_FS_LOW_ACT 2 @READONLY
+BATT_FS_CRT_ACT 1 @READONLY
+BATT_ARM_VOLT 22.7 @READONLY
+
+# C2 link failsafes
+FS_THR_ENABLE 1 @READONLY
+FS_THR_VALUE 975 @READONLY
+FS_GCS_ENABLE 1 @READONLY
+FS_GCS_TIMEOUT 5 @READONLY
+
+# Other failsafes
+FS_EKF_ACTION 1 @READONLY
+FS_CRASH_CHECK 1 @READONLY
+FS_VIBE_ENABLE 1 @READONLY
+
+# Security: all arming checks on, logging always on
+ARMING_CHECK 1 @READONLY
+LOG_BACKEND_TYPE 1 @READONLY
+
+# Dual DroneCAN u-blox F9P, moving baseline (rear motor mounts)
+CAN_P1_DRIVER 1
+CAN_D1_PROTOCOL 1
+GPS1_TYPE 22
+GPS2_TYPE 23

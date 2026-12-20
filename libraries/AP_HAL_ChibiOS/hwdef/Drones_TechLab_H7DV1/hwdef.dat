@@ -1,0 +1,22 @@
+# hw definition file for Drones_TechLab_H7DV1
+# Hardware: Matek H743 Slim V4, rebranded for the Drones TechLab 14-inch
+# survey/RPTO quadcopter (DGCA type certification build).
+#
+# The pinout is identical to the Matek H743 family, so the Matek hwdef is
+# included and only identity, security and certification options are changed.
+
+include ../MatekH743/hwdef.dat
+
+# Own board ID so that stock ArduPilot / Matek images are refused by the
+# bootloader. 5714 is reserved in Tools/AP_Bootloader/board_types.txt.
+# TODO(DTL): request an official allocation from the ArduPilot team.
+undef APJ_BOARD_ID
+APJ_BOARD_ID AP_HW_DRONES_TECHLAB_H7DV1
+
+# Locked compliance defaults (data part, see defaults.parm)
+env DEFAULT_PARAMETERS 'libraries/AP_HAL_ChibiOS/hwdef/Drones_TechLab_H7DV1/defaults.parm'
+
+# Features not used on this airframe (smaller attack surface, smaller image)
+define AP_SCRIPTING_ENABLED 0
+define HAL_OSD_ENABLED 0
+define AP_OPTICALFLOW_ENABLED 0

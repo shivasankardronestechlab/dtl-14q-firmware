@@ -1,0 +1,12 @@
+# bootloader definition for Drones_TechLab_H7DV1 (Matek H743 Slim V4)
+
+include ../MatekH743/hwdef-bl.dat
+
+undef APJ_BOARD_ID
+APJ_BOARD_ID AP_HW_DRONES_TECHLAB_H7DV1
+
+# Firmware may only be loaded through the signed MAVLink/USB path.
+# SD-card flashing is disabled so a card cannot be used to bypass the
+# certified update SOP.
+undef AP_BOOTLOADER_FLASH_FROM_SD_ENABLED
+define AP_BOOTLOADER_FLASH_FROM_SD_ENABLED 0
