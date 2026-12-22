@@ -37,7 +37,8 @@ ATC_ANGLE_MAX 30 @READONLY
 
 # Battery (6S 30 Ah solid-state, 19.2 V cut-off) and battery failsafe
 # Low 21.0 V -> RTL, critical 19.8 V -> Land (declared by DTL, 22 Dec 2026)
-BATT_MONITOR 4
+# DroneCAN battery monitor on the FC CAN port (PDB has no analog sensor, 22 Dec 2026)
+BATT_MONITOR 8
 BATT_CAPACITY 30000
 BATT_LOW_VOLT 21.0 @READONLY
 BATT_CRT_VOLT 19.8 @READONLY

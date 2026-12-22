@@ -35,6 +35,7 @@
 
 #if AP_TYPECERT_ENABLED
 
+#include <AP_HAL/AP_HAL.h>
 #include <AP_Param/AP_Param.h>
 #include <AP_Common/AP_Common.h>
 #include "AP_TypeCert_SHA256.h"
@@ -87,6 +88,46 @@ struct PACKED ap_tc_param_entry {
 };
 #define AP_TC_PARAM_MAX_ENTRIES 64
 
+/*
+  signed hardware pairing file, read from AP_TC_PAIRING_PATH at boot.
+  Lists the DroneCAN parts (GPS, battery monitor) that belong to this
+  FC. Layout: header, count entries, 64 byte signature over everything
+  before it. Produced by Tools/scripts/DTL/tc_pairing.py.
+ */
+struct PACKED ap_tc_pair_header {
+    uint8_t magic[8];          // "DTLPAIR1"
+    uint32_t seq;              // must not go backwards (replay protection)
+    uint8_t uid[16];           // FC unique ID, must match this unit
+    uint8_t count;
+    uint8_t reserved[3];
+};
+struct PACKED ap_tc_pair_entry {
+    uint8_t uid[16];           // DroneCAN hardware unique ID
+    char role[16];             // e.g. "GPS1", "GPS2", "BATT"
+};
+#define AP_TC_PAIR_MAX_ENTRIES 8
+
+/*
+  second persistent record in the TC storage area, after the keystore
+ */
+struct PACKED ap_tc_state2 {
+    uint8_t magic[4];          // "DTS2"
+    uint32_t last_pair_seq;
+    uint32_t crc;
+};
+#define AP_TC_STATE2_OFFSET 96
+
+#ifndef AP_TC_PAIRING_PATH
+#if CONFIG_HAL_BOARD == HAL_BOARD_SITL
+#define AP_TC_PAIRING_PATH "TCPAIR.DAT"
+#else
+#define AP_TC_PAIRING_PATH "/APM/TCPAIR.DAT"
+#endif
+#endif
+
+// number of DroneCAN nodes tracked for pairing
+#define AP_TC_MAX_CAN_NODES 16
+
 #ifndef AP_TC_PARAM_BUNDLE_PATH
 #if CONFIG_HAL_BOARD == HAL_BOARD_SITL
 #define AP_TC_PARAM_BUNDLE_PATH "TCPARAM.DAT"
@@ -136,8 +177,12 @@ public:
     // 1Hz housekeeping
     void update();
 
-    // true if arming may proceed. Fills buf with the reason otherwise
+    // arming checks: POST, hardware pairing, GCS pairing key. Each
+    // returns true if arming may proceed and fills buf with the reason
+    // otherwise
     bool arming_check(char *buf, uint8_t buflen) const;
+    bool pairing_check(char *buf, uint8_t buflen) const;
+    static bool gcs_signing_check(char *buf, uint8_t buflen);
 
     // send POST result and checksums to a newly connected GCS
     void send_banner(GCS_MAVLINK &link) const;
@@ -159,6 +204,18 @@ public:
     // 16 byte FC unique ID (STM32 UID zero padded)
     void get_uid(uint8_t uid[16]) const;
 
+    enum class PairState : uint8_t {
+        NONE = 0,          // no pairing file
+        OK = 1,
+        BAD_FORMAT = 2,
+        BAD_SIGNATURE = 3,
+        WRONG_UNIT = 4,
+        ROLLBACK = 5,
+    };
+
+    // called from the DroneCAN thread when a node reports its unique ID
+    void can_node_info(uint8_t driver, uint8_t node_id, const uint8_t uid[16], const char *name);
+
 private:
     static AP_TypeCert *_singleton;
 
@@ -171,6 +228,11 @@ private:
     void load_param_bundle();
     bool apply_param_bundle(bool final_pass);
     const char *bundle_state_string() const;
+    void load_pairing();
+    const char *pair_state_string() const;
+    void announce_can_nodes();
+    bool load_state2();
+    bool save_state2();
     static void to_hex(const uint8_t *data, uint8_t len, char *out);
 
     // first 4 bytes of the code checksum seen on the previous boot,
@@ -192,6 +254,25 @@ private:
     struct ap_tc_param_header bundle_hdr;
     struct ap_tc_param_entry *bundle_entries;
     bool bundle_seq_new;
+
+    // hardware pairing (FW-05)
+    struct ap_tc_state2 state2;
+    PairState pair_state;
+    struct ap_tc_pair_header pair_hdr;
+    struct ap_tc_pair_entry pair_entries[AP_TC_PAIR_MAX_ENTRIES];
+    bool pair_seq_new;
+    struct can_node {
+        uint8_t uid[16];
+        char name[24];
+        uint8_t node_id;
+        uint8_t driver;
+        int8_t pair_idx;       // index in pair_entries, -1 if unpaired
+        bool announced;
+    } can_nodes[AP_TC_MAX_CAN_NODES];
+    uint8_t num_can_nodes;
+    bool can_nodes_overflow;
+    mutable HAL_Semaphore can_sem;
+    mutable bool reannounce_can_nodes;
 
     bool fw_changed;
     uint32_t prev_fw_id;

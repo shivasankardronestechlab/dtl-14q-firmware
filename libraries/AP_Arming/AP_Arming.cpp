@@ -1862,12 +1862,24 @@ bool AP_Arming::typecert_checks(bool display_failure)
         return false;
     }
     char reason[50];
+    bool ret = true;
+    // report every failing type-certification check, not just the first
     if (!tc->arming_check(reason, sizeof(reason))) {
         check_failed(display_failure, "%s", reason);
-        return false;
+        ret = false;
     }
-#endif
+    if (!tc->pairing_check(reason, sizeof(reason))) {
+        check_failed(display_failure, "%s", reason);
+        ret = false;
+    }
+    if (!tc->gcs_signing_check(reason, sizeof(reason))) {
+        check_failed(display_failure, "%s", reason);
+        ret = false;
+    }
+    return ret;
+#else
     return true;
+#endif
 }
 
 bool AP_Arming::mandatory_checks(bool report)

@@ -26,6 +26,10 @@
 #include <GCS_MAVLink/GCS.h>
 #include <AP_Logger/AP_Logger.h>
 #include <AP_BoardConfig/AP_BoardConfig.h>
+#include <AP_TypeCert/AP_TypeCert_config.h>
+#if AP_TYPECERT_ENABLED
+#include <AP_TypeCert/AP_TypeCert.h>
+#endif
 #include <stdio.h>
 extern const AP_HAL::HAL& hal;
 
@@ -399,6 +403,19 @@ void AP_DroneCAN_DNA_Server::handleNodeInfo(const CanardRxTransfer& transfer, co
                            rsp.software_version.major,
                            rsp.software_version.minor,
                            rsp.software_version.vcs_commit);
+    }
+#endif
+
+#if AP_TYPECERT_ENABLED
+    {
+        // hardware pairing check of DGCA type-certified builds
+        AP_TypeCert *tc = AP::typecert();
+        if (tc != nullptr) {
+            char name[sizeof(rsp.name.data)+1] {};
+            memcpy(name, rsp.name.data, MIN(rsp.name.len, sizeof(rsp.name.data)));
+            tc->can_node_info(_ap_dronecan.get_driver_index(), transfer.source_node_id,
+                              rsp.hardware_version.unique_id, name);
+        }
     }
 #endif
 

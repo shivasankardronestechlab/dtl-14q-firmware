@@ -87,3 +87,32 @@ signature, the target unit and the sequence number (no rollback), applies the
 values without saving them, and uses the data checksum in the bundle as the
 registered one. A bad bundle fails the POST. Deleting the file returns the
 UAS to the certified firmware defaults.
+
+## Hardware pairing (FW-05)
+
+Each unit has a pairing file signed with the manufacturer key that lists
+the DroneCAN parts belonging to it (2x F9P GPS, battery monitor) by their
+hardware unique IDs, and is bound to the FC's own unique ID. The FC will
+not arm when the file is missing or invalid, when a listed part is not on
+the bus, or when an unlisted DroneCAN part is. On connection the FC
+reports every DroneCAN part as `TC n<node> <unique id> <role|unpaired>`;
+the factory uses those lines to make the file:
+
+```bash
+Tools/scripts/DTL/tc_pairing.py <DTL private key> TCPAIR.DAT --fc <FC uid> --seq 1 \
+    --part GPS1=<uid> --part GPS2=<uid> --part BATT=<uid>
+```
+
+Copy it to `/APM/TCPAIR.DAT` over MAVFTP. The FC uid is the `uid` line of
+any `.SIG` file. Replacing a part needs a new file with a higher `--seq`.
+PWM ESCs and the RC receiver carry no electronic ID and are covered by the
+tamper seals.
+
+## GCS pairing key (MAVLink2 signing)
+
+The FC will not arm until a MAVLink2 signing key is stored. On this build
+the key can only be set or cleared over USB (under the FC tamper seal);
+over a radio link only a GCS that already holds the key can replace it,
+and signing can not be switched off per port. Unsigned and wrongly signed
+commands from telemetry links are ignored. Set the key from Orbyxa
+(Application Settings, MAVLink signing) while connected over USB.

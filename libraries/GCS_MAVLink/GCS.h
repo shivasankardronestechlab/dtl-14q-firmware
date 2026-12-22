@@ -180,6 +180,11 @@ public:
 #endif
     friend class MAVLink_routing;
 
+#if AP_MAVLINK_SIGNING_ENABLED
+    // true if a non-zero MAVLink2 signing key is stored
+    static bool signing_key_present();
+#endif
+
     GCS_MAVLINK(AP_HAL::UARTDriver &uart);
     virtual ~GCS_MAVLINK() {}
 

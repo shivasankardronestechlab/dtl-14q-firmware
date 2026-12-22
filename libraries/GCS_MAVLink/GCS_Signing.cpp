@@ -20,6 +20,7 @@
 #if HAL_GCS_ENABLED
 
 #include "GCS.h"
+#include <AP_TypeCert/AP_TypeCert_config.h>
 
 #if AP_MAVLINK_SIGNING_ENABLED
 
@@ -67,6 +68,23 @@ bool GCS_MAVLINK::signing_key_load(struct SigningKey &key)
 }
 
 /*
+  true if a non-zero signing key is stored
+ */
+bool GCS_MAVLINK::signing_key_present()
+{
+    struct SigningKey key;
+    if (!signing_key_load(key)) {
+        return false;
+    }
+    for (uint8_t i=0; i<sizeof(key.secret_key); i++) {
+        if (key.secret_key[i] != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/*
   handle a setup_signing message
  */
 void GCS_MAVLINK::handle_setup_signing(const mavlink_message_t &msg) const
@@ -81,6 +99,28 @@ void GCS_MAVLINK::handle_setup_signing(const mavlink_message_t &msg) const
     // decode
     mavlink_setup_signing_t packet;
     mavlink_msg_setup_signing_decode(&msg, &packet);
+
+#if AP_TYPECERT_ENABLED
+    /*
+      DGCA type-certified build: the GCS pairing key can only be set or
+      cleared over USB (channel 0, under the FC tamper seal). Over a
+      radio link it can only be replaced by a GCS that already holds the
+      current key, since unsigned packets are dropped once a key is set.
+     */
+    if (chan != MAVLINK_COMM_0) {
+        bool new_key_zero = true;
+        for (uint8_t i=0; i<sizeof(packet.secret_key); i++) {
+            if (packet.secret_key[i] != 0) {
+                new_key_zero = false;
+                break;
+            }
+        }
+        if (!signing_key_present() || new_key_zero) {
+            send_text(MAV_SEVERITY_WARNING, "TC: signing key can only be set over USB");
+            return;
+        }
+    }
+#endif
 
     struct SigningKey key {};
     key.magic = SIGNING_KEY_MAGIC;
@@ -135,7 +175,13 @@ static bool accept_unsigned_callback(const mavlink_status_t *status, uint32_t ms
 void GCS_MAVLINK::load_signing_key(void)
 {
     struct SigningKey key;
-    if (option_enabled(Option::MAVLINK2_SIGNING_DISABLED) || !signing_key_load(key)) {
+#if AP_TYPECERT_ENABLED
+    // signing can not be switched off per link on a type-certified build
+    const bool signing_disabled = false;
+#else
+    const bool signing_disabled = option_enabled(Option::MAVLINK2_SIGNING_DISABLED);
+#endif
+    if (signing_disabled || !signing_key_load(key)) {
         return;
     }
     memcpy(signing.secret_key, key.secret_key, 32);
@@ -180,6 +226,13 @@ void GCS_MAVLINK::update_signing_timestamp(uint64_t timestamp_usec)
 
     // convert to 10usec units
     signing_timestamp *= 100 * 1000ULL;
+
+    // the signing timestamp is sent as 48 bits. A clock past that (year
+    // 2104, e.g. from a bad or spoofed GNSS time) would be saved and
+    // would lock out every signed GCS for good, so ignore it
+    if (signing_timestamp >= (1ULL << 48) - 1000000ULL) {
+        return;
+    }
 
     // increase signing timestamp on any links that have signing
     for (uint8_t i=0; i<MAVLINK_COMM_NUM_BUFFERS; i++) {

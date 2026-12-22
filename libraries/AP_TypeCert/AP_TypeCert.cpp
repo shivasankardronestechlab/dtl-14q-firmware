@@ -390,6 +390,7 @@ void AP_TypeCert::early_init()
     fm_key_valid = load_or_create_fm_key();
     load_param_bundle();
     apply_param_bundle(false);
+    load_pairing();
 }
 
 void AP_TypeCert::init()
@@ -435,6 +436,13 @@ void AP_TypeCert::init()
         bundle_seq_new = save_keystore();
     }
 
+    // record a newly applied pairing file
+    if (pair_state == PairState::OK && result == PostResult::PASS &&
+        pair_hdr.seq > state2.last_pair_seq) {
+        state2.last_pair_seq = pair_hdr.seq;
+        pair_seq_new = save_state2();
+    }
+
     // record a firmware change since the previous boot
     if (code_hash_valid) {
         cur_fw_id = (uint32_t(code_hash[0]) << 24) | (uint32_t(code_hash[1]) << 16) |
@@ -456,6 +464,14 @@ void AP_TypeCert::update()
         GCS_SEND_TEXT(MAV_SEVERITY_NOTICE, "TC firmware changed %08lx -> %08lx",
                       (unsigned long)prev_fw_id, (unsigned long)cur_fw_id);
     }
+    if (reannounce_can_nodes) {
+        reannounce_can_nodes = false;
+        WITH_SEMAPHORE(can_sem);
+        for (uint8_t i=0; i<num_can_nodes; i++) {
+            can_nodes[i].announced = false;
+        }
+    }
+    announce_can_nodes();
 }
 
 const char *AP_TypeCert::post_result_string() const
@@ -485,11 +501,11 @@ const char *AP_TypeCert::post_result_string() const
 
 bool AP_TypeCert::arming_check(char *buf, uint8_t buflen) const
 {
-    if (result == PostResult::PASS) {
-        return true;
+    if (result != PostResult::PASS) {
+        hal.util->snprintf(buf, buflen, "TC POST %s", post_result_string());
+        return false;
     }
-    hal.util->snprintf(buf, buflen, "TC POST %s", post_result_string());
-    return false;
+    return true;
 }
 
 bool AP_TypeCert::get_log_line(uint8_t idx, char *buf, uint8_t buflen) const
@@ -540,6 +556,16 @@ bool AP_TypeCert::get_log_line(uint8_t idx, char *buf, uint8_t buflen) const
                                bundle_seq_new ? " (new)" : "");
         }
         return true;
+    case 9:
+        if (pair_state == PairState::NONE) {
+            hal.util->snprintf(buf, buflen, "TC PAIR file missing");
+        } else {
+            hal.util->snprintf(buf, buflen, "TC PAIR seq %lu %s, %u parts%s",
+                               (unsigned long)pair_hdr.seq, pair_state_string(),
+                               unsigned(pair_state == PairState::OK ? pair_hdr.count : 0),
+                               pair_seq_new ? " (new)" : "");
+        }
+        return true;
     default:
         return false;
     }
@@ -552,6 +578,8 @@ void AP_TypeCert::send_banner(GCS_MAVLINK &link) const
         link.send_text(result == PostResult::PASS || i > 0 ? MAV_SEVERITY_INFO : MAV_SEVERITY_CRITICAL,
                        "%s", line);
     }
+    // send the DroneCAN parts again from the main loop
+    reannounce_can_nodes = true;
 }
 
 namespace AP {
