@@ -15,6 +15,19 @@ FENCE_ALT_MAX 120 @READONLY
 FENCE_RADIUS 1500 @READONLY
 FENCE_ACTION 1 @READONLY
 
+# Speed envelope (declared max horizontal speed 10 m/s, 22 Dec 2026)
+WP_SPD 10 @READONLY
+LOIT_SPEED_MS 10 @READONLY
+RTL_SPEED_MS 0 @READONLY
+WP_SPD_UP 2.5 @READONLY
+WP_SPD_DN 1.5 @READONLY
+PILOT_SPD_UP 2.5 @READONLY
+PILOT_SPD_DN 0 @READONLY
+
+# Return to launch (declared minimum RTL altitude 60 m, 22 Dec 2026)
+RTL_ALT_M 60 @READONLY
+RTL_ALT_TYPE 0 @READONLY
+
 # Motor output
 MOT_PWM_MIN 1000 @READONLY
 MOT_PWM_MAX 2000 @READONLY
@@ -22,11 +35,12 @@ MOT_PWM_MAX 2000 @READONLY
 # Attitude limit in degrees (provisional; 4.7 renamed ANGLE_MAX centidegrees to ATC_ANGLE_MAX degrees)
 ATC_ANGLE_MAX 30 @READONLY
 
-# Battery (6S 30 Ah solid-state) and battery failsafe (provisional)
+# Battery (6S 30 Ah solid-state, 19.2 V cut-off) and battery failsafe
+# Low 21.0 V -> RTL, critical 19.8 V -> Land (declared by DTL, 22 Dec 2026)
 BATT_MONITOR 4
 BATT_CAPACITY 30000
-BATT_LOW_VOLT 22.2 @READONLY
-BATT_CRT_VOLT 21.6 @READONLY
+BATT_LOW_VOLT 21.0 @READONLY
+BATT_CRT_VOLT 19.8 @READONLY
 BATT_FS_LOW_ACT 2 @READONLY
 BATT_FS_CRT_ACT 1 @READONLY
 BATT_ARM_VOLT 22.7 @READONLY
