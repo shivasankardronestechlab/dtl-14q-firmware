@@ -336,6 +336,11 @@ void AP_Vehicle::setup()
     AP_Param::check_var_info();
     load_parameters();
 
+#if AP_TYPECERT_ENABLED
+    // flight-module key and signed compliance-parameter bundle (DGCA 7.1)
+    typecert.early_init();
+#endif
+
 
 #if CONFIG_HAL_BOARD == HAL_BOARD_CHIBIOS
     if (AP_BoardConfig::get_sdcard_slowdown() != 0) {

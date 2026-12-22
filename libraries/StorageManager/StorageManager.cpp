@@ -95,7 +95,11 @@ const StorageManager::StorageArea StorageManager::layout[STORAGE_NUM_AREAS] = {
     { StorageCANDNA,   15232,  1024},
     // 128 byte gap at end of first 16k
 #endif
-#if STORAGE_NUM_AREAS >= 18
+#if STORAGE_NUM_AREAS >= 15 && AP_TYPECERT_ENABLED
+    // AP_TypeCert flight-module key, in the gap at the end of the first 16k
+    { StorageTypeCert, 16256,  128},
+#endif
+#if STORAGE_NUM_AREAS_BASE >= 18
     { StorageParam,    16384, 1280},
     { StorageMission,  17664, 9842},
     { StorageParamBak, 27506, 5262},

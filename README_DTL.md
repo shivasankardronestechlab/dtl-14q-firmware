@@ -55,3 +55,35 @@ previous boot is recorded.
 `Tools/scripts/DTL/tc_manifest.py show <apj>` lets anyone recompute the
 code checksum from a release file. `Tools/scripts/DTL/test/tc_host_test.cpp`
 checks the SHA-256 code against FIPS test vectors and the Python tool.
+
+## Flight-module key and signed logs (FW-01, FW-07)
+
+On first boot the FC generates its own ed25519 flight-module (FM) key from
+the hardware RNG and keeps it in a dedicated storage area. `@SYS/storage.bin`
+and `@SYS/crash_dump.bin` are removed from MAVLink file access on this build
+so the key cannot be read out. The public key is reported to the GCS and in
+every log (`TC FMKEY1/2`); register it per unit with the CB.
+
+Every `.BIN` log gets a `.SIG` file, rewritten every 10 s and when the log
+closes, holding a SHA-256 of the log bytes signed with the FM key. Check a
+log with:
+
+```bash
+Tools/scripts/DTL/tc_verify_log.py 00000024.BIN --fmkey <registered FM key>
+```
+
+## Secure change of locked parameters (FW-06)
+
+Locked parameters can only be changed by a bundle signed with the
+manufacturer key:
+
+```bash
+Tools/scripts/DTL/tc_param_bundle.py build/Drones_TechLab_H7DV1/processed_defaults.parm \
+    <DTL private key> TCPARAM.DAT --seq 1 --set WP_SPD=8
+```
+
+Copy it to `/APM/TCPARAM.DAT` on the FC (MAVFTP). At boot the FC checks the
+signature, the target unit and the sequence number (no rollback), applies the
+values without saving them, and uses the data checksum in the bundle as the
+registered one. A bad bundle fails the POST. Deleting the file returns the
+UAS to the certified firmware defaults.

@@ -19,6 +19,7 @@
  */
 #include "AP_Filesystem.h"
 #include "AP_Filesystem_Sys.h"
+#include <AP_TypeCert/AP_TypeCert_config.h>
 
 #if AP_FILESYSTEM_SYS_ENABLED
 
@@ -47,8 +48,12 @@ static const SysFileList sysfs_file_list[] = {
 #if !defined(HAL_BOOTLOADER_BUILD) && (defined(STM32F7) || defined(STM32H7))
     {"persistent.parm"},
 #endif
+#if !AP_TYPECERT_ENABLED
+    // not exposed on type-certified builds: storage holds the flight-module
+    // and MAVLink signing keys, and a crash dump can hold RAM copies of them
     {"crash_dump.bin"},
     {"storage.bin"},
+#endif
 #if AP_FILESYSTEM_SYS_FLASH_ENABLED
     {"flash.bin"},
 #endif

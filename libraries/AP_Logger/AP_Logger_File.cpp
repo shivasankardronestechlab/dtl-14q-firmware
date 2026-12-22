@@ -717,6 +717,9 @@ void AP_Logger_File::stop_logging(void)
         int fd = _write_fd;
         _write_fd = -1;
         AP::FS().close(fd);
+#if AP_TYPECERT_ENABLED
+        tc_signer.request_close();
+#endif
     }
     if (have_sem) {
         write_fd_semaphore.give();
@@ -846,6 +849,9 @@ void AP_Logger_File::start_new_log(void)
     _open_error_ms = 0;
     _write_offset = 0;
     _writebuf.clear();
+#if AP_TYPECERT_ENABLED
+    tc_signer.begin(_write_filename);
+#endif
     write_fd_semaphore.give();
 
     // now update lastlog.txt with the new log number
@@ -911,6 +917,10 @@ void AP_Logger_File::io_timer(void)
 {
     uint32_t tnow = AP_HAL::millis();
     _io_timer_heartbeat = tnow;
+
+#if AP_TYPECERT_ENABLED
+    tc_signer.periodic();
+#endif
 
     if (start_new_log_pending) {
         start_new_log();
@@ -1008,6 +1018,9 @@ void AP_Logger_File::io_timer(void)
             AP::FS().close(_write_fd);
             last_io_operation = "";
             _write_fd = -1;
+#if AP_TYPECERT_ENABLED
+            tc_signer.request_close();
+#endif
             printf("Failed to write to File: %s\n", strerror(errno));
         }
         _last_write_failed = true;
@@ -1015,6 +1028,9 @@ void AP_Logger_File::io_timer(void)
         _last_write_failed = false;
         _last_write_ms = tnow;
         _write_offset += nwritten;
+#if AP_TYPECERT_ENABLED
+        tc_signer.add(head, nwritten);
+#endif
         _writebuf.advance(nwritten);
 
         // we know nwritten > 0 so we won't sync if bytes_until_fsync == 0

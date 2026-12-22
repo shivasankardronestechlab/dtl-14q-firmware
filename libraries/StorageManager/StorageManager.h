@@ -27,10 +27,12 @@
   use just one area per storage type for boards with 4k of
   storage. Use larger areas for other boards
  */
+#include <AP_TypeCert/AP_TypeCert_config.h>
+
 #if HAL_STORAGE_SIZE >= 32768
-#define STORAGE_NUM_AREAS 18
+#define STORAGE_NUM_AREAS_BASE 18
 #elif HAL_STORAGE_SIZE >= 16384
-#define STORAGE_NUM_AREAS 15
+#define STORAGE_NUM_AREAS_BASE 15
 #elif HAL_STORAGE_SIZE >= 15360 && defined(HAL_NUM_CAN_IFACES)
 #define STORAGE_NUM_AREAS 12
 #elif HAL_STORAGE_SIZE >= 15360
@@ -43,6 +45,16 @@
 #define STORAGE_NUM_AREAS 1
 #else
 #error "Unsupported storage size"
+#endif
+
+#ifdef STORAGE_NUM_AREAS_BASE
+#if AP_TYPECERT_ENABLED
+// one extra area for the DGCA flight-module key (AP_TypeCert), placed in
+// the unused 128 bytes at the end of the first 16k
+#define STORAGE_NUM_AREAS (STORAGE_NUM_AREAS_BASE+1)
+#else
+#define STORAGE_NUM_AREAS STORAGE_NUM_AREAS_BASE
+#endif
 #endif
 
 /*
@@ -59,7 +71,8 @@ public:
         StorageKeys    = 4,
         StorageBindInfo= 5,
         StorageCANDNA  = 6,
-        StorageParamBak = 7
+        StorageParamBak = 7,
+        StorageTypeCert = 8
     };
 
     // erase whole of storage

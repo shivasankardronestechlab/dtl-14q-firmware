@@ -6,14 +6,16 @@
 #include <AP_Math/AP_Math.h>
 #include <GCS_MAVLink/GCS.h>
 #include <AP_CheckFirmware/AP_CheckFirmware.h>
+#include <AP_CheckFirmware/monocypher.h>
+#include <AP_Filesystem/AP_Filesystem.h>
+#include <AP_Logger/AP_Logger.h>
 #include <stdio.h>
 #include <string.h>
 
 #if AP_SIGNED_FIRMWARE && AP_CHECK_FIRMWARE_ENABLED
-#include <AP_CheckFirmware/monocypher.h>
-#define AP_TC_HAVE_SIGNATURE_CHECK 1
+#define AP_TC_HAVE_BOOTLOADER_KEYS 1
 #else
-#define AP_TC_HAVE_SIGNATURE_CHECK 0
+#define AP_TC_HAVE_BOOTLOADER_KEYS 0
 #endif
 
 #if CONFIG_HAL_BOARD == HAL_BOARD_CHIBIOS && AP_CHECK_FIRMWARE_ENABLED
@@ -178,48 +180,259 @@ bool AP_TypeCert::compute_data_hash()
     return !overflow && count > 0;
 }
 
-bool AP_TypeCert::verify_manifest_signature(const struct ap_tc_manifest &m) const
+/*
+  verify a signature made with the manufacturer key. The trusted public
+  keys are the ones compiled into the secure bootloader, so firmware,
+  registered checksums and parameter bundles share one root of trust.
+  SITL has no bootloader; it reads a test key from tc_test_pubkey.dat.
+ */
+bool AP_TypeCert::verify_oem_signature(const uint8_t *msg, size_t len, const uint8_t sig[64]) const
 {
-#if AP_TC_HAVE_SIGNATURE_CHECK
+#if AP_TC_HAVE_BOOTLOADER_KEYS
     const struct ap_secure_data *sec = AP_CheckFirmware::find_public_keys();
     if (sec == nullptr) {
         return false;
     }
     const uint8_t zero_key[AP_PUBLIC_KEY_LEN] {};
-    const uint8_t *msg = ((const uint8_t *)&m) + 8;
-    const size_t msg_len = offsetof(ap_tc_manifest, signature) - 8;
     for (const auto &pk : sec->public_key) {
         if (memcmp(pk.key, zero_key, AP_PUBLIC_KEY_LEN) == 0) {
             continue;
         }
-        if (crypto_check(m.signature, pk.key, msg, msg_len) == 0) {
+        if (crypto_check(sig, pk.key, msg, len) == 0) {
             return true;
         }
     }
     return false;
+#elif CONFIG_HAL_BOARD == HAL_BOARD_SITL
+    // test key for simulation only: 32 raw bytes
+    uint8_t key[32];
+    const int fd = AP::FS().open("tc_test_pubkey.bin", O_RDONLY);
+    if (fd == -1) {
+        return false;
+    }
+    const bool ok = AP::FS().read(fd, key, sizeof(key)) == sizeof(key);
+    AP::FS().close(fd);
+    return ok && crypto_check(sig, key, msg, len) == 0;
 #else
     return false;
 #endif
 }
 
+void AP_TypeCert::get_uid(uint8_t uid[16]) const
+{
+    memset(uid, 0, 16);
+    uint8_t buf[50];
+    uint8_t len = sizeof(buf);
+    if (hal.util->get_system_id_unformatted(buf, len)) {
+        memcpy(uid, buf, MIN(len, uint8_t(16)));
+    }
+}
+
+/*
+  flight-module key (Annexure E 4.i: generated on the FM). Created once
+  from the hardware RNG and kept in StorageTypeCert, which is not exposed
+  over MAVLink file access on this build.
+ */
+bool AP_TypeCert::save_keystore()
+{
+    keystore.crc = crc32_small(0, (const uint8_t *)&keystore, offsetof(ap_tc_keystore, crc));
+    return storage.write_block(0, &keystore, sizeof(keystore));
+}
+
+bool AP_TypeCert::load_or_create_fm_key()
+{
+    static const uint8_t magic[8] = { 'D', 'T', 'L', 'F', 'M', 'K', '0', '1' };
+    if (storage.read_block(&keystore, 0, sizeof(keystore)) &&
+        memcmp(keystore.magic, magic, sizeof(magic)) == 0 &&
+        keystore.crc == crc32_small(0, (const uint8_t *)&keystore, offsetof(ap_tc_keystore, crc))) {
+        return true;
+    }
+    memset(&keystore, 0, sizeof(keystore));
+    memcpy(keystore.magic, magic, sizeof(magic));
+    bool have_random = hal.util->get_true_random_vals(keystore.seed, sizeof(keystore.seed), 200000);
+#if CONFIG_HAL_BOARD == HAL_BOARD_SITL
+    if (!have_random) {
+        have_random = hal.util->get_random_vals(keystore.seed, sizeof(keystore.seed));
+    }
+#endif
+    if (!have_random) {
+        memset(&keystore, 0, sizeof(keystore));
+        return false;
+    }
+    crypto_sign_public_key(keystore.public_key, keystore.seed);
+    if (!save_keystore()) {
+        return false;
+    }
+    fm_key_new = true;
+    return true;
+}
+
+bool AP_TypeCert::fm_sign(const uint8_t *msg, size_t len, uint8_t sig[64]) const
+{
+    if (!fm_key_valid) {
+        return false;
+    }
+    crypto_sign(sig, keystore.seed, keystore.public_key, msg, len);
+    return true;
+}
+
+/*
+  read and check the signed parameter bundle, if there is one
+ */
+void AP_TypeCert::load_param_bundle()
+{
+    bundle_state = BundleState::NONE;
+    const int fd = AP::FS().open(AP_TC_PARAM_BUNDLE_PATH, O_RDONLY);
+    if (fd == -1) {
+        return;
+    }
+    static const uint8_t magic[8] = { 'D', 'T', 'L', 'P', 'R', 'M', '0', '1' };
+    const uint32_t max_len = sizeof(ap_tc_param_header) + AP_TC_PARAM_MAX_ENTRIES*sizeof(ap_tc_param_entry) + 64;
+    uint8_t *buf = (uint8_t *)malloc(max_len + 1);
+    if (buf == nullptr) {
+        AP::FS().close(fd);
+        bundle_state = BundleState::BAD_FORMAT;
+        return;
+    }
+    const int32_t n = AP::FS().read(fd, buf, max_len + 1);
+    AP::FS().close(fd);
+
+    bundle_state = BundleState::BAD_FORMAT;
+    if (n >= int32_t(sizeof(ap_tc_param_header) + 64)) {
+        memcpy(&bundle_hdr, buf, sizeof(bundle_hdr));
+        const uint32_t expected = sizeof(ap_tc_param_header) + bundle_hdr.count*sizeof(ap_tc_param_entry) + 64;
+        if (memcmp(bundle_hdr.magic, magic, sizeof(magic)) == 0 &&
+            bundle_hdr.count <= AP_TC_PARAM_MAX_ENTRIES &&
+            uint32_t(n) == expected) {
+            const uint32_t signed_len = expected - 64;
+            uint8_t uid[16];
+            get_uid(uid);
+            const uint8_t zero_uid[16] {};
+            if (!verify_oem_signature(buf, signed_len, &buf[signed_len])) {
+                bundle_state = BundleState::BAD_SIGNATURE;
+            } else if (memcmp(bundle_hdr.uid, zero_uid, 16) != 0 &&
+                       memcmp(bundle_hdr.uid, uid, 16) != 0) {
+                bundle_state = BundleState::WRONG_UNIT;
+            } else if (fm_key_valid && bundle_hdr.seq < keystore.last_param_seq) {
+                bundle_state = BundleState::ROLLBACK;
+            } else {
+                bundle_entries = NEW_NOTHROW ap_tc_param_entry[MAX(bundle_hdr.count, uint16_t(1))];
+                if (bundle_entries != nullptr) {
+                    memcpy(bundle_entries, &buf[sizeof(ap_tc_param_header)],
+                           bundle_hdr.count*sizeof(ap_tc_param_entry));
+                    bundle_state = BundleState::APPLIED;
+                }
+            }
+        }
+    }
+    free(buf);
+}
+
+/*
+  apply the bundle. Run twice: right after parameter load, and again
+  after vehicle init when dynamically allocated objects (motors,
+  controllers) exist. Only compliance (@READONLY) parameters may be
+  changed; the values are not saved, so removing the bundle returns the
+  UAS to the certified firmware defaults.
+ */
+bool AP_TypeCert::apply_param_bundle(bool final_pass)
+{
+    if (bundle_state != BundleState::APPLIED || bundle_entries == nullptr) {
+        return true;
+    }
+    bool all_ok = true;
+    for (uint16_t i = 0; i < bundle_hdr.count; i++) {
+        char name[AP_MAX_NAME_SIZE+1] {};
+        memcpy(name, bundle_entries[i].name, MIN(sizeof(bundle_entries[i].name), size_t(AP_MAX_NAME_SIZE)));
+        enum ap_var_type ptype;
+        AP_Param *vp = AP_Param::find(name, &ptype);
+        if (vp == nullptr) {
+            if (final_pass) {
+                all_ok = false;
+            }
+            continue;
+        }
+        if (!vp->is_read_only()) {
+            all_ok = false;
+            continue;
+        }
+        vp->set_float(bundle_entries[i].value, ptype);
+    }
+    if (final_pass && !all_ok) {
+        bundle_state = BundleState::BAD_PARAMETER;
+    }
+    return all_ok;
+}
+
+const char *AP_TypeCert::bundle_state_string() const
+{
+    switch (bundle_state) {
+    case BundleState::NONE:
+        return "none";
+    case BundleState::APPLIED:
+        return "applied";
+    case BundleState::BAD_FORMAT:
+        return "rejected: format";
+    case BundleState::BAD_SIGNATURE:
+        return "rejected: signature";
+    case BundleState::WRONG_UNIT:
+        return "rejected: other unit";
+    case BundleState::ROLLBACK:
+        return "rejected: older sequence";
+    case BundleState::BAD_PARAMETER:
+        return "rejected: parameter";
+    }
+    return "?";
+}
+
+void AP_TypeCert::early_init()
+{
+    fm_key_valid = load_or_create_fm_key();
+    load_param_bundle();
+    apply_param_bundle(false);
+}
+
 void AP_TypeCert::init()
 {
+    // second pass for parameters of objects allocated during vehicle init
+    apply_param_bundle(true);
+
     code_hash_valid = compute_code_hash();
     const bool data_ok = compute_data_hash();
 
     struct ap_tc_manifest m;
-    if (!data_ok) {
+    const bool manifest_ok = read_manifest(m);
+    const uint8_t *registered_data = m.data_sha256;
+    if (bundle_state == BundleState::APPLIED) {
+        // a valid signed bundle carries the registered data checksum
+        registered_data = bundle_hdr.data_sha256;
+    }
+
+    if (!fm_key_valid) {
+        result = PostResult::FAIL_FM_KEY;
+    } else if (!data_ok) {
         result = PostResult::FAIL_DATA_READ;
-    } else if (!read_manifest(m)) {
+    } else if (bundle_state != BundleState::NONE && bundle_state != BundleState::APPLIED) {
+        result = PostResult::FAIL_PARAM_BUNDLE;
+    } else if (!manifest_ok) {
         result = PostResult::FAIL_NO_MANIFEST;
-    } else if (!verify_manifest_signature(m)) {
+    } else if (!verify_oem_signature(((const uint8_t *)&m) + 8,
+                                     offsetof(ap_tc_manifest, signature) - 8,
+                                     m.signature)) {
         result = PostResult::FAIL_MANIFEST_SIGNATURE;
     } else if (!code_hash_valid || memcmp(m.code_sha256, code_hash, sizeof(code_hash)) != 0) {
         result = PostResult::FAIL_CODE_CHECKSUM;
-    } else if (memcmp(m.data_sha256, data_hash, sizeof(data_hash)) != 0) {
+    } else if (memcmp(registered_data, data_hash, sizeof(data_hash)) != 0) {
         result = PostResult::FAIL_DATA_CHECKSUM;
     } else {
         result = PostResult::PASS;
+    }
+
+    // record a newly applied parameter bundle (Clause 7.1 c ii)
+    if (bundle_state == BundleState::APPLIED && result == PostResult::PASS &&
+        bundle_hdr.seq > keystore.last_param_seq) {
+        keystore.last_param_seq = bundle_hdr.seq;
+        bundle_seq_new = save_keystore();
     }
 
     // record a firmware change since the previous boot
@@ -262,6 +475,10 @@ const char *AP_TypeCert::post_result_string() const
         return "FAIL data checksum";
     case PostResult::FAIL_DATA_READ:
         return "FAIL reading parameters";
+    case PostResult::FAIL_FM_KEY:
+        return "FAIL flight module key";
+    case PostResult::FAIL_PARAM_BUNDLE:
+        return "FAIL parameter bundle";
     }
     return "FAIL";
 }
@@ -302,6 +519,25 @@ bool AP_TypeCert::get_log_line(uint8_t idx, char *buf, uint8_t buflen) const
                                (unsigned long)prev_fw_id, (unsigned long)cur_fw_id);
         } else {
             hal.util->snprintf(buf, buflen, "TC firmware unchanged %08lx", (unsigned long)cur_fw_id);
+        }
+        return true;
+    case 6:
+    case 7:
+        if (!fm_key_valid) {
+            hal.util->snprintf(buf, buflen, "TC FMKEY%u n/a", unsigned(idx-5));
+            return true;
+        }
+        to_hex(&keystore.public_key[(idx-6)*16], 16, hex);
+        hal.util->snprintf(buf, buflen, "TC FMKEY%u %s%s", unsigned(idx-5), hex,
+                           (idx == 7 && fm_key_new) ? " NEW" : "");
+        return true;
+    case 8:
+        if (bundle_state == BundleState::NONE) {
+            hal.util->snprintf(buf, buflen, "TC PARAM none (firmware defaults)");
+        } else {
+            hal.util->snprintf(buf, buflen, "TC PARAM seq %lu %s%s",
+                               (unsigned long)bundle_hdr.seq, bundle_state_string(),
+                               bundle_seq_new ? " (new)" : "");
         }
         return true;
     default:

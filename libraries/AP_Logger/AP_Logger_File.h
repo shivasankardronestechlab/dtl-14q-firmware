@@ -10,6 +10,7 @@
 
 #include <AP_HAL/utility/RingBuffer.h>
 #include "AP_Logger_Backend.h"
+#include <AP_TypeCert/AP_TypeCert_LogSigner.h>
 
 #if HAL_LOGGING_FILESYSTEM_ENABLED
 
@@ -75,6 +76,10 @@ protected:
     void PrepForArming_start_logging() override;
 
 private:
+#if AP_TYPECERT_ENABLED
+    // DGCA signed logs: .SIG file next to each .BIN
+    AP_TypeCert_LogSigner tc_signer;
+#endif
     int _write_fd = -1;
     char *_write_filename;
     bool last_log_is_marked_discard;
