@@ -19,6 +19,7 @@
 
 #if HAL_GCS_ENABLED
 
+#include <AP_TypeCert/AP_TypeCert.h>
 #include "GCS.h"
 
 #include <AC_Fence/AC_Fence.h>
@@ -4799,6 +4800,13 @@ void GCS_MAVLINK::send_banner()
     if (hal.util->get_system_id(sysid)) {
         send_text(MAV_SEVERITY_INFO, "%s", sysid);
     }
+
+#if AP_TYPECERT_ENABLED
+    // DGCA POST result and registered checksums (Clause 7.1 checklist 4h)
+    if (AP::typecert() != nullptr) {
+        AP::typecert()->send_banner(*this);
+    }
+#endif
 
     // send MCUID if we can
 #if HAL_WITH_IO_MCU

@@ -71,6 +71,7 @@
 #include <AP_KDECAN/AP_KDECAN.h>
 #include <Filter/AP_Filter.h>
 #include <AP_Stats/AP_Stats.h>              // statistics library
+#include <AP_TypeCert/AP_TypeCert.h>        // DGCA type-certification POST
 #include <AP_DDS/AP_DDS_config.h>
 #if AP_SCRIPTING_ENABLED
 #include <AP_Scripting/AP_Scripting.h>
@@ -463,6 +464,11 @@ protected:
 #if AP_STATS_ENABLED
     // vehicle statistics
     AP_Stats stats;
+#endif
+
+#if AP_TYPECERT_ENABLED
+    // DGCA type-certification checksums and power-on self-test
+    AP_TypeCert typecert;
 #endif
 
 #if AP_AIS_ENABLED

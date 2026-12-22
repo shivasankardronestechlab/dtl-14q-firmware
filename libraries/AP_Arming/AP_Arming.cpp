@@ -18,6 +18,7 @@
 #if AP_ARMING_ENABLED
 
 #include "AP_Arming.h"
+#include <AP_TypeCert/AP_TypeCert.h>
 #include <AP_HAL/AP_HAL.h>
 #include <AP_BoardConfig/AP_BoardConfig.h>
 #include <AP_BattMonitor/AP_BattMonitor.h>
@@ -1757,6 +1758,7 @@ bool AP_Arming::pre_arm_checks(bool report)
         & crashdump_checks(report)
 #endif
         &  serial_protocol_checks(report)
+        &  typecert_checks(report)
         &  estop_checks(report);
 
     if (!checks_result && last_prearm_checks_result) { // check went from true to false
@@ -1851,6 +1853,23 @@ bool AP_Arming::crashdump_checks(bool report)
 }
 #endif  // AP_ARMING_CRASHDUMP_ACK_ENABLED
 
+bool AP_Arming::typecert_checks(bool display_failure)
+{
+#if AP_TYPECERT_ENABLED
+    const AP_TypeCert *tc = AP::typecert();
+    if (tc == nullptr) {
+        check_failed(display_failure, "TC module missing");
+        return false;
+    }
+    char reason[50];
+    if (!tc->arming_check(reason, sizeof(reason))) {
+        check_failed(display_failure, "%s", reason);
+        return false;
+    }
+#endif
+    return true;
+}
+
 bool AP_Arming::mandatory_checks(bool report)
 {
     bool ret = true;
@@ -1881,6 +1900,16 @@ bool AP_Arming::arm(AP_Arming::Method method, const bool do_arming_checks)
     }
 
     running_arming_checks = true;  // so we show Arm: rather than Disarm: in messages
+
+    // the type-certification POST applies to every arming path,
+    // including forced arming, so it is checked separately here
+    if (!typecert_checks(true)) {
+        running_arming_checks = false;
+#if HAL_LOGGING_ENABLED
+        AP::logger().arming_failure();
+#endif
+        return false;
+    }
 
     if ((!do_arming_checks && mandatory_checks(true)) || (pre_arm_checks(true) && arm_checks(method))) {
         armed = true;

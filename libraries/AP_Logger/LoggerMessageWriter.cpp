@@ -3,6 +3,7 @@
 #if HAL_LOGGING_ENABLED
 
 #include "AP_Common/AP_FWVersion.h"
+#include <AP_TypeCert/AP_TypeCert.h>
 #include "LoggerMessageWriter.h"
 #include <AP_Scheduler/AP_Scheduler.h>
 #include <AP_Vehicle/AP_Vehicle_Type.h>
@@ -326,6 +327,23 @@ void LoggerMessageWriter_WriteSysInfo::process() {
                 return; // call me again
             }
         }
+#if AP_TYPECERT_ENABLED
+        stage = Stage::TYPECERT;
+        typecert_line = 0;
+        FALLTHROUGH;
+
+    case Stage::TYPECERT:
+        // DGCA POST result and checksums at the start of every log
+        if (AP::typecert() != nullptr) {
+            char line[64];
+            while (AP::typecert()->get_log_line(typecert_line, line, sizeof(line))) {
+                if (! _logger_backend->Write_Message(line)) {
+                    return; // call me again
+                }
+                typecert_line++;
+            }
+        }
+#endif
         stage = Stage::PARAM_SPACE_USED;
         FALLTHROUGH;
 

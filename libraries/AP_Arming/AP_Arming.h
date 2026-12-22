@@ -257,6 +257,9 @@ protected:
     
     bool estop_checks(bool display_failure);
 
+    // DGCA type-certification POST result; cannot be skipped or forced
+    bool typecert_checks(bool display_failure);
+
 #if AP_ARMING_CRASHDUMP_ACK_ENABLED
     bool crashdump_checks(bool report);
 #endif

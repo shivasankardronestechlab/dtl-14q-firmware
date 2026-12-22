@@ -292,6 +292,13 @@ const AP_Param::GroupInfo AP_Vehicle::var_info[] = {
     AP_SUBGROUPINFO(rpm_sensor, "RPM", 32, AP_Vehicle, AP_RPM),
 #endif
 
+#if AP_TYPECERT_ENABLED
+    // @Group: TC_
+    // @Path: ../AP_TypeCert/AP_TypeCert.cpp
+    // index 60 is kept clear of upstream additions
+    AP_SUBGROUPINFO(typecert, "TC_", 60, AP_Vehicle, AP_TypeCert),
+#endif
+
     AP_GROUPEND
 };
 
@@ -328,6 +335,7 @@ void AP_Vehicle::setup()
     // values from storage:
     AP_Param::check_var_info();
     load_parameters();
+
 
 #if CONFIG_HAL_BOARD == HAL_BOARD_CHIBIOS
     if (AP_BoardConfig::get_sdcard_slowdown() != 0) {
@@ -542,6 +550,14 @@ void AP_Vehicle::setup()
     // initialisation
     AP_Param::invalidate_count();
 
+#if AP_TYPECERT_ENABLED
+    // power-on self-test: registered code and data checksums (DGCA 7.1).
+    // Run after init_ardupilot() so that parameters in dynamically
+    // allocated objects (motors, attitude and position controllers)
+    // exist and are included in the data checksum.
+    typecert.init();
+#endif
+
     GCS_SEND_TEXT(MAV_SEVERITY_INFO, "ArduPilot Ready");
 
 #if AP_DDS_ENABLED
@@ -695,6 +711,9 @@ const AP_Scheduler::Task AP_Vehicle::scheduler_tasks[] = {
 #endif
 #if AP_STATS_ENABLED
     SCHED_TASK_CLASS(AP_Stats,             &vehicle.stats,            update,           1, 100, 252),
+#if AP_TYPECERT_ENABLED
+    SCHED_TASK_CLASS(AP_TypeCert,          &vehicle.typecert,         update,           1, 50, 253),
+#endif
 #endif
 #if AP_ARMING_ENABLED
     SCHED_TASK(update_arming,          1,     50, 253),

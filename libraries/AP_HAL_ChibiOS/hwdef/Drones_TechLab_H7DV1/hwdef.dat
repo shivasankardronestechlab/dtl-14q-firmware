@@ -20,3 +20,7 @@ env DEFAULT_PARAMETERS 'libraries/AP_HAL_ChibiOS/hwdef/Drones_TechLab_H7DV1/defa
 define AP_SCRIPTING_ENABLED 0
 define HAL_OSD_ENABLED 0
 define AP_OPTICALFLOW_ENABLED 0
+
+# DGCA type-certification layer: registered SHA-256 code and data
+# checksums, power-on self-test, firmware change record (FW-02, FW-03)
+define AP_TYPECERT_ENABLED 1

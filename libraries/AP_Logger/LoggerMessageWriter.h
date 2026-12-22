@@ -3,6 +3,7 @@
 #include "AP_Logger_Backend.h"
 #include <AP_Rally/AP_Rally.h>
 #include <AP_RTC/AP_RTC_config.h>
+#include <AP_TypeCert/AP_TypeCert_config.h>
 
 class LoggerMessageWriter {
 public:
@@ -35,6 +36,9 @@ private:
         GIT_VERSIONS,
         VER,  // i.e. the "VER" message
         SYSTEM_ID,
+#if AP_TYPECERT_ENABLED
+        TYPECERT,
+#endif
         PARAM_SPACE_USED,
         RC_PROTOCOL,
         RC_OUTPUT,
@@ -43,6 +47,9 @@ private:
 #endif  // AP_RTC_LOGGING_ENABLED
     };
     Stage stage;
+#if AP_TYPECERT_ENABLED
+    uint8_t typecert_line;
+#endif
 };
 
 class LoggerMessageWriter_WriteEntireMission : public LoggerMessageWriter {
